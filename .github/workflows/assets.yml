@@ -1,10 +1,8 @@
 name: build docs assets
 # Regenerates the README screenshot and the pitch deck from the current code
-# and commits them to docs/.
+# and commits them to docs/. Manual only: main is protected, so start it on another
+# branch and open a pull request with the result.
 on:
-  push:
-    branches: [main, ux-v2]
-    paths-ignore: ["docs/**"]
   workflow_dispatch:
 permissions:
   contents: write

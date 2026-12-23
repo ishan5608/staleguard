@@ -234,7 +234,7 @@ def build_query(sentence: str, category: Category, context: str = "") -> str:
         # don't put the asserted value in the query - it biases results toward confirming it
         q = _PRICE_FULL.sub("", q)
         q = re.sub(r"\d+(\.\d+)?\s?%", "", q)
-    q = re.sub(r"\(\s*[/,;]?\s*\)", "", q)            # leftover "()" / "(/month)"
+    q = re.sub(r"\(\s*+[/,;]?\s*+\)", "", q)          # leftover "()" / "(/month)"
     q = re.sub(r"\s+", " ", q).strip(" .:")
     if context:
         missing = [w for w in context.split() if w.lower() not in q.lower()]

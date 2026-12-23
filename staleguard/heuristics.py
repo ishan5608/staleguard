@@ -98,9 +98,14 @@ def _statistic_value(sentence: str) -> Optional[str]:
 
 
 def _company_info_value(sentence: str) -> Optional[str]:
-    m = (re.search(r"\b(?:is|was|are)\s+((?:[A-Z][a-z]+\s?){2,3})", sentence)
-         or re.match(r"\s*((?:[A-Z][a-z]+\s){1,2}[A-Z][a-z]+)\s+(?:is|was|remains)\b", sentence))
-    return m.group(1).strip() if m else None
+    # try "... is Jane Doe" first, then fall back to "Jane Doe is ..." at the start
+    m = re.search(r"\b(?:is|was|are)\s+((?:[A-Z][a-z]+\s?){2,3})", sentence)
+    if m:
+        return m.group(1).strip()
+    m = re.match(r"\s*((?:[A-Z][a-z]+\s){1,2}[A-Z][a-z]+)\s+(?:is|was|remains)\b", sentence)
+    if m:
+        return m.group(1).strip()
+    return None
 
 
 _KEY_VALUE_EXTRACTORS = {

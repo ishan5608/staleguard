@@ -233,7 +233,9 @@ def build_query(sentence: str, category: Category, context: str = "") -> str:
     if category in (Category.PRICING, Category.STATISTIC):
         # don't put the asserted value in the query - it biases results toward confirming it
         q = _PRICE_FULL.sub("", q)
-        q = re.sub(r"\d+(\.\d+)?\s?%", "", q)
+        # (?<!\d) only starts a match at the beginning of a digit run, which avoids
+        # quadratic retries inside long digit runs without changing what matches
+        q = re.sub(r"(?<!\d)\d+(\.\d+)?\s?%", "", q)
     q = re.sub(r"\(\s*[/,;]?\s*\)", "", q)            # leftover "()" / "(/month)"
     q = re.sub(r"\s+", " ", q).strip(" .:")
     if context:

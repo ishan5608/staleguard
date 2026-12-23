@@ -228,14 +228,35 @@ def heuristic_claims(answer: str, max_claims: int = 8) -> list[Claim]:
 _PRICE_FULL = re.compile(r"[$€£₹]\s?\d[\d,.]*(\s?(k|m|b|million|billion))?(\s?(/|per\s)\s?(month|mo|year|yr|user|seat))?", re.I)
 
 
+def _strip_percentages(text: str) -> str:
+    """Remove percentages, same as re.sub(r"\\d+(\\.\\d+)?\\s?%", "", text) but linear:
+    each "%" is matched backwards instead of retrying a regex at every digit."""
+    out, last = [], 0
+    for p, ch in enumerate(text):
+        if ch != "%":
+            continue
+        j = p - 1 if p > last and text[p - 1].isspace() else p
+        k = j
+        while k > last and text[k - 1].isdecimal():
+            k -= 1
+        if k == j:
+            continue
+        if k - 1 > last and text[k - 1] == "." and text[k - 2].isdecimal():
+            k -= 1
+            while k > last and text[k - 1].isdecimal():
+                k -= 1
+        out.append(text[last:k])
+        last = p + 1
+    out.append(text[last:])
+    return "".join(out)
+
+
 def build_query(sentence: str, category: Category, context: str = "") -> str:
     q = re.sub(r"\b(currently|now|today|as of \w+ \d{4}|as of \d{4}|still)\b", "", sentence, flags=re.I)
     if category in (Category.PRICING, Category.STATISTIC):
         # don't put the asserted value in the query - it biases results toward confirming it
         q = _PRICE_FULL.sub("", q)
-        # (?<!\d) only starts a match at the beginning of a digit run, which avoids
-        # quadratic retries inside long digit runs without changing what matches
-        q = re.sub(r"(?<!\d)\d+(\.\d+)?\s?%", "", q)
+        q = _strip_percentages(q)
     q = re.sub(r"\(\s*[/,;]?\s*\)", "", q)            # leftover "()" / "(/month)"
     q = re.sub(r"\s+", " ", q).strip(" .:")
     if context:

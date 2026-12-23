@@ -126,51 +126,64 @@ class StaleGuard:
         if not bad:
             return req.answer
         sources: list[str] = []
-
-        def cite(r: ClaimResult) -> str:
-            ev = next((e for e in r.evidence if e.stance == "contradicts"), r.evidence[0] if r.evidence else None)
-            if not ev:
-                return ""
-            if ev.url not in sources:
-                sources.append(ev.url)
-            return f" [{sources.index(ev.url) + 1}]"
-
         if self.llm:
-            findings = "\n".join(
-                f"- Claim: {r.claim.text} -> {r.verdict.value}; current value: {r.current_value or 'n/a'}; "
-                f"{r.explanation}{cite(r)}" for r in results if r.verdict != Verdict.SKIPPED)
-            try:
-                data = await self.llm.chat_json(
-                    [{"role": "system", "content": prompts.REWRITE_SYSTEM},
-                     {"role": "user", "content": prompts.REWRITE_USER.format(
-                         answer=req.answer, findings=findings,
-                         sources="\n".join(f"[{i + 1}] {u}" for i, u in enumerate(sources)))}],
-                    model=self.s.extract_model, purpose="rewrite", trace=trace, max_tokens=2000)
-                text = data.get("answer", "") if isinstance(data, dict) else ""
-                if text:
-                    return text + ("\n\nSources:\n" + "\n".join(f"[{i + 1}] {u}" for i, u in enumerate(sources)))
-            except LLMError:
-                pass
-        # deterministic rewrite: correct stale spans in place, with a citation
-        text = req.answer
+            text = await self._rewrite_llm(req, results, sources, trace)
+            if text:
+                return text + ("\n\nSources:\n" + self._source_list(sources))
+        return self._rewrite_deterministic(req.answer, bad, sources)
+
+    @staticmethod
+    def _source_list(sources: list[str]) -> str:
+        return "\n".join(f"[{i + 1}] {u}" for i, u in enumerate(sources))
+
+    @staticmethod
+    def _cite(r: ClaimResult, sources: list[str]) -> str:
+        """Register the claim's best source in `sources` and return its " [n]" marker."""
+        ev = next((e for e in r.evidence if e.stance == "contradicts"), r.evidence[0] if r.evidence else None)
+        if not ev:
+            return ""
+        if ev.url not in sources:
+            sources.append(ev.url)
+        return f" [{sources.index(ev.url) + 1}]"
+
+    async def _rewrite_llm(self, req: CheckRequest, results: list[ClaimResult], sources: list[str],
+                           trace: list[CallTrace]) -> str:
+        findings = "\n".join(
+            f"- Claim: {r.claim.text} -> {r.verdict.value}; current value: {r.current_value or 'n/a'}; "
+            f"{r.explanation}{self._cite(r, sources)}" for r in results if r.verdict != Verdict.SKIPPED)
+        try:
+            data = await self.llm.chat_json(
+                [{"role": "system", "content": prompts.REWRITE_SYSTEM},
+                 {"role": "user", "content": prompts.REWRITE_USER.format(
+                     answer=req.answer, findings=findings, sources=self._source_list(sources))}],
+                model=self.s.extract_model, purpose="rewrite", trace=trace, max_tokens=2000)
+        except LLMError:
+            return ""
+        return data.get("answer", "") if isinstance(data, dict) else ""
+
+    @staticmethod
+    def _fix_span(span: str, r: ClaimResult, tail: str) -> str:
+        end = "." if span.endswith(".") else ""
+        body = span[:-1] if end else span
+        cur, old = r.current_value.strip(), r.claim.value.strip()
+        if cur and old and len(cur) <= 40 and old in body:
+            return body.replace(old, cur, 1) + tail + end            # "Python 3.11" -> "Python 3.14 [1]"
+        if cur and len(cur) > 40:
+            return cur.rstrip(".") + tail + "."                       # stale statement -> source's statement
+        return body + f" (outdated{': now ' + cur if cur else ''}{tail})" + end
+
+    def _rewrite_deterministic(self, answer: str, bad: list[ClaimResult], sources: list[str]) -> str:
+        """Correct stale spans in place, with a citation."""
+        text = answer
         for r in bad:
             span = (r.claim.span or r.claim.text).strip()
             if span not in text:
                 continue
-            ref = cite(r).strip(" []")
+            ref = self._cite(r, sources).strip(" []")
             tail = f" [{ref}]" if ref else ""
-            end = "." if span.endswith(".") else ""
-            body = span[:-1] if end else span
-            cur, old = r.current_value.strip(), r.claim.value.strip()
-            if cur and old and len(cur) <= 40 and old in body:
-                fixed = body.replace(old, cur, 1) + tail + end            # "Python 3.11" -> "Python 3.14 [1]"
-            elif cur and len(cur) > 40:
-                fixed = cur.rstrip(".") + tail + "."                       # stale statement -> source's statement
-            else:
-                fixed = body + f" (outdated{': now ' + cur if cur else ''}{tail})" + end
-            text = text.replace(span, fixed, 1)
+            text = text.replace(span, self._fix_span(span, r, tail), 1)
         if sources:
-            text += "\n\nSources:\n" + "\n".join(f"[{i + 1}] {u}" for i, u in enumerate(sources))
+            text += "\n\nSources:\n" + self._source_list(sources)
         return text
 
     # ---------------------------------------------------------------- run --

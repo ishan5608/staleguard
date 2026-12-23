@@ -35,8 +35,10 @@ guard = StaleGuard(settings)
 
 @asynccontextmanager
 async def lifespan(_app):
-    yield
-    await guard.aclose()
+    try:
+        yield
+    finally:
+        await guard.aclose()
 
 
 app = FastAPI(title="StaleGuard", version="0.1.0", lifespan=lifespan,

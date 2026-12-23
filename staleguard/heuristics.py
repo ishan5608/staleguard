@@ -136,7 +136,9 @@ def _subject(sentence: str) -> str:
     return cands[0][0] if cands else " ".join(sentence.split()[:4])
 
 
-_LABEL = re.compile(r"^\s*(?:[-*•]\s*)?([A-Z][\w .+&/-]{0,40}?)\s*(\([^)]*\))?\s*:\s+")
+# Label text never ends in a space: a space is only taken when more label characters follow it, so the
+# label and the whitespace before "(...)" or ":" can't overlap (no super-linear backtracking).
+_LABEL = re.compile(r"^\s*(?:[-*•]\s*)?([A-Z](?:[\w.+&/-]| (?= *[\w.+&/-])){0,40})\s*(?:(\([^)]*\))\s*)?:\s+")
 _GENERIC_LABELS = {"overall trend", "note", "summary", "overall", "tip", "flagship models", "models", "pricing",
                    "in short", "bottom line", "tl;dr", "example"}
 

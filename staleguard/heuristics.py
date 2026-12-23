@@ -169,7 +169,7 @@ def _heading(line: str) -> Optional[str]:
     t = line.strip().strip("#*_ ").rstrip(":").strip()
     if not t or len(t.split()) > 6 or re.search(r"[.!?]$", t) or _MONEY.search(t):
         return None
-    words = [w for w in re.findall(r"[A-Za-z][\w.+&-]*", t)]
+    words = list(re.findall(r"[A-Za-z][\w.+&-]*", t))
     if words and all(w.lower() in _SECTION_WORDS for w in words):
         return ""
     return re.sub(r"[()]", " ", t).strip()
@@ -321,7 +321,7 @@ def _clean_statement(sent: str) -> str:
 def stance_of(claim: Claim, ev_text: str) -> tuple[str, str]:
     """Return (stance, competing_value) of one evidence snippet toward a claim."""
     low = ev_text.lower()
-    subj = [w for w in re.findall(r"[a-z0-9.+#-]{2,}", claim.subject.lower())]
+    subj = list(re.findall(r"[a-z0-9.+#-]{2,}", claim.subject.lower()))
     subject_hit = bool(subj) and all(re.search(r"\b" + re.escape(w) + r"\b", low) for w in subj)
     kw = _keywords(claim)
     overlap = sum(1 for w in kw if w in low)

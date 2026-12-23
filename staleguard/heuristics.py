@@ -321,25 +321,9 @@ def stance_of(claim: Claim, ev_text: str) -> tuple[str, str]:
         return "neutral", ""
 
     if claim.category == Category.API_VERSION and claim.value:
-        claimed = _versions(claim.value)
-        anchor = re.search(r"([A-Za-z][\w.+#-]*)\s+v?" + re.escape(claim.value) + r"\b", claim.text)
-        if anchor:
-            pat = re.escape(anchor.group(1)) + r"\s+v?(\d+(?:\.\d+){0,2})\b"
-            found = [tuple(int(x) for x in m.group(1).split(".")) for m in re.finditer(pat, ev_text, re.I)]
-        else:
-            found = _versions(ev_text)
-        if claimed and found:
-            c = claimed[0]
-            same_major = [v for v in found if v[0] == c[0]]
-            newer = [v for v in found if v[: len(c)] > c and (len(c) > 1 and v[0] == c[0] or v[0] > c[0])]
-            if newer and re.search(r"\b(latest|new|released|now|stable|current|introduc|end[- ]of[- ]life|eol)", low):
-                best = max(newer)
-                return "contradicts", ".".join(map(str, best[: max(len(c), 2) if best[0] == c[0] else len(c)]))
-            # a page that merely mentions "React 18" doesn't confirm it's still the current version
-            if same_major and not newer and re.search(r"\b(latest|current(ly)?|newest|stable|active lts|most recent)\b", low):
-                return "supports", ""
-            if same_major and not newer:
-                return "neutral", ""
+        verdict = _version_stance(claim, ev_text, low)
+        if verdict is not None:
+            return verdict
 
     if claim.category == Category.PRICING and claim.value:
         return _price_stance(claim, ev_text)
@@ -347,17 +331,49 @@ def stance_of(claim: Claim, ev_text: str) -> tuple[str, str]:
     if claim.value and claim.value.lower() in low:
         return "supports", ""
 
+    return _status_change_stance(claim, ev_text, low)
+
+
+def _version_stance(claim: Claim, ev_text: str, low: str) -> tuple[str, str] | None:
+    """Stance of an API_VERSION claim, or None when the evidence is inconclusive about the version."""
+    claimed = _versions(claim.value)
+    anchor = re.search(r"([A-Za-z][\w.+#-]*)\s+v?" + re.escape(claim.value) + r"\b", claim.text)
+    if anchor:
+        pat = re.escape(anchor.group(1)) + r"\s+v?(\d+(?:\.\d+){0,2})\b"
+        found = [tuple(int(x) for x in m.group(1).split(".")) for m in re.finditer(pat, ev_text, re.I)]
+    else:
+        found = _versions(ev_text)
+    if not (claimed and found):
+        return None
+    c = claimed[0]
+    same_major = [v for v in found if v[0] == c[0]]
+    newer = [v for v in found if v[: len(c)] > c and (len(c) > 1 and v[0] == c[0] or v[0] > c[0])]
+    if newer and re.search(r"\b(latest|new|released|now|stable|current|introduc|end[- ]of[- ]life|eol)", low):
+        best = max(newer)
+        return "contradicts", ".".join(map(str, best[: max(len(c), 2) if best[0] == c[0] else len(c)]))
+    if newer or not same_major:
+        return None
+    # a page that merely mentions "React 18" doesn't confirm it's still the current version
+    if re.search(r"\b(latest|current(ly)?|newest|stable|active lts|most recent)\b", low):
+        return "supports", ""
+    return "neutral", ""
+
+
+def _status_change_stance(claim: Claim, ev_text: str, low: str) -> tuple[str, str]:
+    """Contradict a claim that something is still current when the evidence reports a status change."""
     neg = _NEG.search(low)
     claim_low = claim.text.lower()
-    if neg and not re.search(re.escape(neg.group(0)), claim_low):
-        if re.search(r"\b(not|still|yet|being negotiated|is the active|is the current)\b", claim_low):
-            # the status change must be about *this* subject: "The EU AI Act entered into force..." counts,
-            # an unrelated "It entered into force on ..." from the same page does not
-            key = [w for w in _words(claim.subject) if w not in _GENERIC_SUBJ] or _words(claim.subject)
-            for sent in re.split(r"(?<=[.!?])\s+|\n+", ev_text):
-                sl = sent.lower()
-                if _NEG.search(sl) and key and all(re.search(r"\b" + re.escape(w) + r"\b", sl) for w in key):
-                    return "contradicts", _clean_statement(sent)[:400]
+    if not neg or re.search(re.escape(neg.group(0)), claim_low):
+        return "neutral", ""
+    if not re.search(r"\b(not|still|yet|being negotiated|is the active|is the current)\b", claim_low):
+        return "neutral", ""
+    # the status change must be about *this* subject: "The EU AI Act entered into force..." counts,
+    # an unrelated "It entered into force on ..." from the same page does not
+    key = [w for w in _words(claim.subject) if w not in _GENERIC_SUBJ] or _words(claim.subject)
+    for sent in re.split(r"(?<=[.!?])\s+|\n+", ev_text):
+        sl = sent.lower()
+        if _NEG.search(sl) and key and all(re.search(r"\b" + re.escape(w) + r"\b", sl) for w in key):
+            return "contradicts", _clean_statement(sent)[:400]
     return "neutral", ""
 
 

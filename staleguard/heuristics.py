@@ -80,26 +80,42 @@ def risk_score(sentence: str) -> float:
     return round(base, 2)
 
 
+def _pricing_value(sentence: str) -> Optional[str]:
+    m = _MONEY.search(sentence)
+    return m.group(0).replace(" ", "") if m else None
+
+
+def _api_version_value(sentence: str) -> Optional[str]:
+    m = re.search(r"\b(?:v|version\s+)?(\d+(?:\.\d+){0,2})\b(?!\s?%)", sentence, re.I)
+    if m and not _YEAR.fullmatch(m.group(1)):
+        return m.group(1)
+    return None
+
+
+def _statistic_value(sentence: str) -> Optional[str]:
+    m = _PCT.search(sentence)
+    return m.group(0) if m else None
+
+
+def _company_info_value(sentence: str) -> Optional[str]:
+    m = (re.search(r"\b(?:is|was|are)\s+((?:[A-Z][a-z]+\s?){2,3})", sentence)
+         or re.match(r"\s*((?:[A-Z][a-z]+\s){1,2}[A-Z][a-z]+)\s+(?:is|was|remains)\b", sentence))
+    return m.group(1).strip() if m else None
+
+
+_KEY_VALUE_EXTRACTORS = {
+    Category.PRICING: _pricing_value,
+    Category.API_VERSION: _api_version_value,
+    Category.STATISTIC: _statistic_value,
+    Category.COMPANY_INFO: _company_info_value,
+}
+
+
 def key_value(sentence: str, category: Category) -> str:
-    if category == Category.PRICING:
-        m = _MONEY.search(sentence)
-        if m:
-            return m.group(0).replace(" ", "")
-    if category == Category.API_VERSION:
-        m = re.search(r"\b(?:v|version\s+)?(\d+(?:\.\d+){0,2})\b(?!\s?%)", sentence, re.I)
-        if m and not _YEAR.fullmatch(m.group(1)):
-            return m.group(1)
-    if category == Category.STATISTIC:
-        m = _PCT.search(sentence)
-        if m:
-            return m.group(0)
-    if category == Category.COMPANY_INFO:
-        m = re.search(r"\b(?:is|was|are)\s+((?:[A-Z][a-z]+\s?){2,3})", sentence)
-        if m:
-            return m.group(1).strip()
-        m = re.match(r"\s*((?:[A-Z][a-z]+\s){1,2}[A-Z][a-z]+)\s+(?:is|was|remains)\b", sentence)
-        if m:
-            return m.group(1).strip()
+    extractor = _KEY_VALUE_EXTRACTORS.get(category)
+    value = extractor(sentence) if extractor else None
+    if value is not None:
+        return value
     m = _MONEY.search(sentence) or _PCT.search(sentence)
     return m.group(0) if m else ""
 

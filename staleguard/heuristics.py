@@ -13,6 +13,12 @@ from typing import Optional
 
 from .models import Category, Claim, Evidence, Verdict
 
+# STATISTIC pattern, written in parts for readability; compiled below as one alternation:
+# (percent|magnitude|terms) - identical to the original single regex, same groups
+_STAT_PERCENT = r"\d+(\.\d+)?\s?%"
+_STAT_MAGNITUDE = r"\b\d[\d,.]*\s?(million|billion|crore|lakh)\b"
+_STAT_TERMS = r"\bmonthly active users\b|\bmarket share\b"
+
 _PATTERNS: list[tuple[Category, re.Pattern]] = [
     (Category.PRICING, re.compile(
         r"([$€£₹]\s?\d|\d+\s?(usd|dollars|eur|inr)\b|\bper (month|year|seat|user|token|1m|million|request)\b"
@@ -27,8 +33,7 @@ _PATTERNS: list[tuple[Category, re.Pattern]] = [
     (Category.COMPANY_INFO, re.compile(
         r"\b(ceo|cto|cfo|founder|co-founder|chair\w*|president|headquarter\w*|employees|headcount|acquir\w*|"
         r"valuation|valued at|raised|funding|series [a-f]|revenue|market cap|ipo|layoffs?|merged)\b", re.I)),
-    (Category.STATISTIC, re.compile(
-        r"(\d+(\.\d+)?\s?%|\b\d[\d,.]*\s?(million|billion|crore|lakh)\b|\bmonthly active users\b|\bmarket share\b)", re.I)),
+    (Category.STATISTIC, re.compile("(" + _STAT_PERCENT + "|" + _STAT_MAGNITUDE + "|" + _STAT_TERMS + ")", re.I)),
     (Category.PRODUCT, re.compile(
         r"\b(launch\w*|releas\w*|supports?|available|feature|roadmap|beta|preview|discontinu\w*|"
         r"(is|are) (the )?(latest|newest|most recent)|renamed|rebrand\w*|branded|called)\b", re.I)),
@@ -240,7 +245,10 @@ def heuristic_claims(answer: str, max_claims: int = 8) -> list[Claim]:
     return [c for c in claims if c.id in keep]
 
 
-_PRICE_FULL = re.compile(r"[$€£₹]\s?\d[\d,.]*(\s?(k|m|b|million|billion))?(\s?(/|per\s)\s?(month|mo|year|yr|user|seat))?", re.I)
+# a full price such as "$20/month" or "₹1,999 per user": amount, then an optional billing period
+_PRICE_AMOUNT = r"[$€£₹]\s?\d[\d,.]*(\s?(k|m|b|million|billion))?"
+_PRICE_PERIOD = r"(\s?(/|per\s)\s?(month|mo|year|yr|user|seat))?"
+_PRICE_FULL = re.compile(_PRICE_AMOUNT + _PRICE_PERIOD, re.I)
 
 
 def build_query(sentence: str, category: Category, context: str = "") -> str:

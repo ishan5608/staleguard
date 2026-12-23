@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import sys
 
 from .models import CheckRequest, Verdict
@@ -27,7 +28,11 @@ def _parse_args(argv) -> argparse.Namespace:
 def _read_text(path) -> str:
     if not path:
         return sys.stdin.read()
-    with open(path) as f:
+    base = os.path.realpath(os.getcwd())
+    target = os.path.realpath(os.path.join(base, path))
+    if os.path.commonpath([base, target]) != base:
+        raise SystemExit(f"staleguard: refusing to read {path!r}: outside the working directory")
+    with open(target) as f:
         return f.read()
 
 

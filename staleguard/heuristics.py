@@ -382,6 +382,31 @@ _GENERIC = {"the", "and", "plan", "plans", "tier", "tiers", "pricing", "price", 
             "app", "ai", "one"}
 
 
+def _price_name_hits(before: str, subj: list[str], brand: list[str], tier: str, tier_re: str) -> list:
+    """Mentions of the product name in the text just before a price."""
+    # the product name must come *before* the price ("Google AI Ultra costs $X"), and no other
+    # tier may sit in between ("AI Ultra ... AI Pro is $19.99" is Pro's price, not Ultra's)
+    hits = list(re.finditer(r"\b" + tier_re + r"\b", before))
+    if not hits and len(subj) >= 2 and any(re.search(r"\b" + re.escape(b) + r"\b", before) for b in brand):
+        hits = list(re.finditer(r"\b" + re.escape(tier) + r"\b", before))   # "Netflix ... Standard plan: $X"
+    return hits
+
+
+def _price_applies(claim_low: str, tail: str, after: str, tier: str, monthly: bool) -> bool:
+    """Whether a price following the product name (``tail`` is the text in between) is for the claimed plan."""
+    # the word right after the name is still part of it ("Copilot Pro", "Netflix Standard")
+    between = re.sub(r"\([^)]*\)", " ", tail)                                # "(formerly X Individual)"
+    between = re.sub(r"^\s*[\w+-]+", "", between, count=1)
+    if re.search(r"\b(" + _TIERS + r")\b", between.replace(tier, " ")):
+        return False
+    # a variant of the plan ("Standard with ads", "student", "annual") is a different price
+    variant = re.search(r"\b(with ads|ad-supported|ads|student|annual|yearly|education|nonprofit)\b", between)
+    if variant and variant.group(1) not in claim_low:
+        return False
+    # annual price vs monthly claim
+    return not (monthly and re.search(r"(/\s?(yr|year)|per year|a year|annual|yearly)", after))
+
+
 def _price_stance(claim: Claim, ev_text: str) -> tuple[str, str]:
     """Compare prices only where the evidence talks about the same product and billing period.
 
@@ -405,25 +430,9 @@ def _price_stance(claim: Claim, ev_text: str) -> tuple[str, str]:
     for m in _MONEY.finditer(ev_text):
         before = low[max(0, m.start() - 90): m.start()]
         after = low[m.end(): m.end() + 22]
-        # the product name must come *before* the price ("Google AI Ultra costs $X"), and no other
-        # tier may sit in between ("AI Ultra ... AI Pro is $19.99" is Pro's price, not Ultra's)
-        hits = list(re.finditer(r"\b" + tier_re + r"\b", before))
-        if not hits and len(subj) >= 2 and any(re.search(r"\b" + re.escape(b) + r"\b", before) for b in brand):
-            hits = list(re.finditer(r"\b" + re.escape(tier) + r"\b", before))   # "Netflix ... Standard plan: $X"
-        if not hits:
-            continue
-        # the word right after the name is still part of it ("Copilot Pro", "Netflix Standard")
-        between = re.sub(r"\([^)]*\)", " ", before[hits[-1].end():])          # "(formerly X Individual)"
-        between = re.sub(r"^\s*[\w+-]+", "", between, count=1)
-        if re.search(r"\b(" + _TIERS + r")\b", between.replace(tier, " ")):
-            continue
-        # a variant of the plan ("Standard with ads", "student", "annual") is a different price
-        variant = re.search(r"\b(with ads|ad-supported|ads|student|annual|yearly|education|nonprofit)\b", between)
-        if variant and variant.group(1) not in claim.text.lower():
-            continue
-        if monthly and re.search(r"(/\s?(yr|year)|per year|a year|annual|yearly)", after):
-            continue                                      # annual price vs monthly claim
-        near.append(_norm_money(m.group(0)))
+        hits = _price_name_hits(before, subj, brand, tier, tier_re)
+        if hits and _price_applies(claim.text.lower(), before[hits[-1].end():], after, tier, monthly):
+            near.append(_norm_money(m.group(0)))
     if not near:
         return "neutral", ""
     if claimed in near:

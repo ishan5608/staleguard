@@ -75,13 +75,19 @@ async def demo():
 _SAMPLES = ROOT.parent / "examples" / "samples.json"
 
 
+def _error_responses(*codes: int) -> dict[int | str, dict[str, Any]]:
+    """OpenAPI `responses` entries for the HTTPException status codes an endpoint raises."""
+    descriptions = {400: "Bad request", 503: "Service unavailable"}
+    return {code: {"description": descriptions[code]} for code in codes}
+
+
 @app.get("/api/samples")
 async def samples():
     """Ready-made answers covering pricing, versions, regulation and company facts."""
     return json.loads(_SAMPLES.read_text()) if _SAMPLES.exists() else []
 
 
-@app.post("/api/check/stream")
+@app.post("/api/check/stream", responses=_error_responses(400))
 async def check_stream(req: CheckRequest):
     """Same as /api/check, streamed as Server-Sent Events so the UI can show progress
     and each claim's verdict the moment it is ready."""
@@ -99,14 +105,14 @@ async def check_stream(req: CheckRequest):
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
-@app.post("/api/check", response_model=CheckReport)
+@app.post("/api/check", response_model=CheckReport, responses=_error_responses(400))
 async def check(req: CheckRequest):
     if not req.answer.strip():
         raise HTTPException(400, "answer is empty")
     return await guard.check(req)
 
 
-@app.post("/v1/chat/completions")
+@app.post("/v1/chat/completions", responses=_error_responses(400, 503))
 async def guarded_completion(request: Request):
     if guard.mode != "live":
         raise HTTPException(503, "Guarded completions need live mode (set TAVILY_API_KEY and run Bifrost).")

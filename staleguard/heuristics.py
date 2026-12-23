@@ -28,7 +28,9 @@ _PATTERNS: list[tuple[Category, re.Pattern]] = [
         r"\b(ceo|cto|cfo|founder|co-founder|chair\w*|president|headquarter\w*|employees|headcount|acquir\w*|"
         r"valuation|valued at|raised|funding|series [a-f]|revenue|market cap|ipo|layoffs?|merged)\b", re.I)),
     (Category.STATISTIC, re.compile(
-        r"(\d+(\.\d+)?\s?%|\b\d[\d,.]*\s?(million|billion|crore|lakh)\b|\bmonthly active users\b|\bmarket share\b)", re.I)),
+        r"(\d+(\.\d+)?\s?%|\b\d[\d,.]*\s?(million|billion|crore|lakh)\b)", re.I)),
+    # split from the numeric pattern above to keep each regex simple; the two never overlap
+    (Category.STATISTIC, re.compile(r"(\bmonthly active users\b|\bmarket share\b)", re.I)),
     (Category.PRODUCT, re.compile(
         r"\b(launch\w*|releas\w*|supports?|available|feature|roadmap|beta|preview|discontinu\w*|"
         r"(is|are) (the )?(latest|newest|most recent)|renamed|rebrand\w*|branded|called)\b", re.I)),
@@ -240,14 +242,26 @@ def heuristic_claims(answer: str, max_claims: int = 8) -> list[Claim]:
     return [c for c in claims if c.id in keep]
 
 
-_PRICE_FULL = re.compile(r"[$€£₹]\s?\d[\d,.]*(\s?(k|m|b|million|billion))?(\s?(/|per\s)\s?(month|mo|year|yr|user|seat))?", re.I)
+_PRICE_FULL = re.compile(r"[$€£₹]\s?\d[\d,.]*(\s?(k|m|b|million|billion))?", re.I)
+_PRICE_PER = re.compile(r"\s?(/|per\s)\s?(month|mo|year|yr|user|seat)", re.I)
+
+
+def _strip_prices(text: str) -> str:
+    """Remove prices such as "$20/month" or "₹1,999 per user"."""
+    out, pos = [], 0
+    for m in _PRICE_FULL.finditer(text):
+        per = _PRICE_PER.match(text, m.end())   # optional "/month" right after the amount
+        out.append(text[pos:m.start()])
+        pos = per.end() if per else m.end()
+    out.append(text[pos:])
+    return "".join(out)
 
 
 def build_query(sentence: str, category: Category, context: str = "") -> str:
     q = re.sub(r"\b(currently|now|today|as of \w+ \d{4}|as of \d{4}|still)\b", "", sentence, flags=re.I)
     if category in (Category.PRICING, Category.STATISTIC):
         # don't put the asserted value in the query - it biases results toward confirming it
-        q = _PRICE_FULL.sub("", q)
+        q = _strip_prices(q)
         q = re.sub(r"\d+(\.\d+)?\s?%", "", q)
     q = re.sub(r"\(\s*+[/,;]?\s*+\)", "", q)          # leftover "()" / "(/month)"
     q = re.sub(r"\s+", " ", q).strip(" .:")

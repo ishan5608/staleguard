@@ -44,8 +44,9 @@ _YEAR = re.compile(r"\b(19|20)\d{2}\b")
 
 def split_sentences(text: str) -> list[str]:
     text = re.sub(r"\s+", " ", text.strip())
-    # split on sentence enders and on list bullets
-    parts = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])|\s+[-*•]\s+|\s+\d+\)\s+", text)
+    # split on sentence enders and on list bullets; whitespace runs were collapsed
+    # to a single space above, so a literal space matches exactly what \s+ did
+    parts = re.split(r"(?<=[.!?]) (?=[A-Z0-9\"'(])| [-*•] | \d+\) ", text)
     return [p.strip(" -*•") for p in parts if len(p.strip()) > 12]
 
 

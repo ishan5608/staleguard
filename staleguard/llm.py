@@ -11,7 +11,6 @@ endpoint. That gives us, for free:
 from __future__ import annotations
 
 import json
-import re
 import time
 from typing import Any, Optional
 
@@ -25,12 +24,33 @@ class LLMError(RuntimeError):
     pass
 
 
+_FENCE = "```"
+
+
+def _fenced_body(text: str) -> Optional[str]:
+    """Return the body of the first ```fence``` block, or None.
+
+    Linear-time equivalent of ``re.search(r"```(?:json)?\\s*(.*?)```", text,
+    re.S).group(1)``: an optional ``json`` tag and leading whitespace after
+    the opening fence are skipped, and the body ends at the next fence.
+    """
+    start = text.find(_FENCE)
+    if start == -1:
+        return None
+    end = text.find(_FENCE, start + len(_FENCE))
+    if end == -1:
+        return None
+    body = text[start + len(_FENCE) : end]
+    body = body.removeprefix("json")
+    return body.lstrip()
+
+
 def parse_json_block(text: str) -> Any:
     """Parse JSON from a model reply, tolerating ```json fences and chatter."""
     text = text.strip()
-    fence = re.search(r"```(?:json)?\s*(.*?)```", text, re.S)
-    if fence:
-        text = fence.group(1).strip()
+    fence = _fenced_body(text)
+    if fence is not None:
+        text = fence.strip()
     try:
         return json.loads(text)
     except json.JSONDecodeError:

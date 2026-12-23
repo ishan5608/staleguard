@@ -179,6 +179,47 @@ def _words(t: str) -> list[str]:
     return re.findall(r"[a-z0-9][a-z0-9.+#-]*", t.lower())
 
 
+_WRAP_UP_LABELS = {"overall trend", "overall", "summary", "in short", "bottom line", "tl;dr", "note"}
+
+
+def _line_label(line: str, context: str) -> tuple[str, str]:
+    """Return (label, line context) for a line, e.g. "ChatGPT Plus: $20/month" -> label "ChatGPT Plus"."""
+    m = _LABEL.match(line)
+    if not m:
+        return "", context
+    lab = m.group(1).strip()
+    if lab.lower() in _WRAP_UP_LABELS:
+        return "", ""                                          # wrap-up lines aren't about the last section
+    if lab.lower() not in _GENERIC_LABELS:
+        return lab, context
+    return "", context
+
+
+def _claim_subject(sent: str, label: str, line_ctx: str) -> str:
+    if label:
+        lw = set(_words(label))
+        return " ".join([w for w in line_ctx.split() if w.lower() not in lw] + [label])
+    if line_ctx and not set(_words(line_ctx)) & set(_words(sent)):
+        return f"{line_ctx} {_subject(sent)}"
+    return _subject(sent)
+
+
+def _make_claim(claim_id: str, sent: str, label: str, line_ctx: str) -> Claim:
+    cat = classify(sent)
+    subject = _claim_subject(sent, label, line_ctx)
+    return Claim(
+        id=claim_id,
+        text=sent,
+        span=sent,
+        category=cat,
+        subject=subject,
+        attribute="tier" if label else "",
+        value=key_value(sent, cat),
+        time_sensitive=cat != Category.STABLE,
+        search_query=build_query(sent, cat, subject if (line_ctx or label) else ""),
+    )
+
+
 def heuristic_claims(answer: str, max_claims: int = 8) -> list[Claim]:
     claims: list[Claim] = []
     context = ""
@@ -189,36 +230,10 @@ def heuristic_claims(answer: str, max_claims: int = 8) -> list[Claim]:
         if h is not None:
             context = re.sub(r"\s+", " ", h)
             continue
-        label, line_ctx = "", context
-        m = _LABEL.match(line)
-        if m:
-            lab = m.group(1).strip()
-            if lab.lower() in {"overall trend", "overall", "summary", "in short", "bottom line", "tl;dr", "note"}:
-                line_ctx = ""                                   # wrap-up lines aren't about the last section
-            elif lab.lower() not in _GENERIC_LABELS:
-                label = lab
+        label, line_ctx = _line_label(line, context)
         for sent in split_sentences(line):
-            if sent not in answer or _META.match(sent):   # exact spans only; skip "Here's a quick guide..."
-                continue
-            cat = classify(sent)
-            if label:
-                lw = set(_words(label))
-                subject = " ".join([w for w in line_ctx.split() if w.lower() not in lw] + [label])
-            elif line_ctx and not set(_words(line_ctx)) & set(_words(sent)):
-                subject = f"{line_ctx} {_subject(sent)}"
-            else:
-                subject = _subject(sent)
-            claims.append(Claim(
-                id=f"c{len(claims) + 1}",
-                text=sent,
-                span=sent,
-                category=cat,
-                subject=subject,
-                attribute="tier" if label else "",
-                value=key_value(sent, cat),
-                time_sensitive=cat != Category.STABLE,
-                search_query=build_query(sent, cat, subject if (line_ctx or label) else ""),
-            ))
+            if sent in answer and not _META.match(sent):   # exact spans only; skip "Here's a quick guide..."
+                claims.append(_make_claim(f"c{len(claims) + 1}", sent, label, line_ctx))
     # keep the riskiest ones, preserve answer order
     ranked = sorted(claims, key=lambda c: -risk_score(c.text))
     keep = {c.id for c in ranked[:max_claims]}

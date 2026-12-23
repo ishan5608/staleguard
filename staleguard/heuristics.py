@@ -38,7 +38,7 @@ _TEMPORAL = re.compile(r"\b(currently|now|today|latest|newest|recent(ly)?|as of|
 
 _MONEY = re.compile(r"[$€£₹]\s?\d[\d,]*(\.\d+)?(\s?(k|m|b|million|billion)\b)?", re.I)
 _VERSION = re.compile(r"\b(?:v)?(\d+)(?:\.(\d+))?(?:\.(\d+))?\b")
-_PCT = re.compile(r"\d+(\.\d+)?\s?%")
+_PCT = re.compile(r"(?<!\d)\d++(\.\d+)?\s?%")
 _YEAR = re.compile(r"\b(19|20)\d{2}\b")
 
 
